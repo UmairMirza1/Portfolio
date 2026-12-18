@@ -37,7 +37,7 @@ export const posts: Post[] = [
         p: "One morning the S3 request line on our AWS bill looked wrong. Storage was flat, data transfer was flat, but list requests on the bucket that holds our Planet imagery had jumped. One day accounted for most of the month's S3 request cost.",
       },
       {
-        p: "Tracing the requests led to a single source: the Airflow workers running our productivity-zone DAGs. In one day they had issued roughly ten million ListObjects calls.",
+        p: "I worked through the bill and the worker logs with an AI coding agent, and tracing the requests led to a single source: the Airflow workers running our productivity-zone DAGs. In one day they had issued roughly ten million ListObjects calls.",
       },
       { h: "Why it happened" },
       {
@@ -53,9 +53,9 @@ export const posts: Post[] = [
       {
         p: "The DAGs open two images per field per date across a three-month window, for every field in a batch. That adds up to millions of opens, and each one was preceded by a list request. Planet delivers plain GeoTIFFs, so there were never any sidecar files to find.",
       },
-      { h: "Why we hadn't hit it before" },
+      { h: "Why the existing fix didn't cover it" },
       {
-        p: "We had already solved this once. Our shared Python package sets the right GDAL options before it reads Sentinel imagery. But that only applies to code that goes through that helper. The Airflow worker pods themselves had no GDAL configuration at all, so any task that called rasterio directly got GDAL's defaults.",
+        p: "Our shared Python package already sets the right GDAL options before it reads Sentinel imagery, but that only covers code that goes through that helper. The Airflow worker pods had no GDAL configuration of their own, so any task that called rasterio directly got GDAL's defaults.",
       },
       { h: "The fix" },
       {
@@ -76,11 +76,20 @@ export const posts: Post[] = [
       {
         p: "I applied the change to the production secret the same day. Workers are autoscaled on queue depth, so they picked up the new environment on their next scale-up without a separate rollout.",
       },
+      { h: "Teaching our coding agents" },
+      {
+        p: "A platform setting protects the code that runs today. Our coding agents write and review a lot of the code that runs tomorrow, so I added the lesson to the AGENTS.md context they load. Any agent writing or reviewing code that reads rasters from S3 now checks for it:",
+      },
+      {
+        code: "- Reading rasters from S3 with GDAL or rasterio: make sure GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR is set (the Airflow worker environment sets it). Never rely on GDAL defaults on object storage.",
+        lang: "markdown",
+      },
       { h: "What I took from it" },
       {
         ul: [
           "Libraries built for local disks carry defaults that are expensive on object storage. GDAL, HDF5 and anything that walks directories are worth checking.",
           "Set this kind of configuration at the platform level, not in one helper. If it lives in a library, only the code that remembers to call the library is protected.",
+          "Write the lesson where your coding agents will read it, so the next pipeline doesn't repeat it.",
           "Watch request metrics, not just storage. A bucket that isn't growing can still cost a lot to read.",
         ],
       },
